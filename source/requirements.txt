@@ -1,0 +1,6 @@
+selenium
+webdriver-manager
+questionary
+tqdm
+colorama
+pyfiglet
