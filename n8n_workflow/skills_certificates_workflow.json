@@ -1,0 +1,316 @@
+{
+  "name": "My workflow",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        208,
+        -336
+      ],
+      "id": "d9b7f055-77e4-4fad-9197-487b0bbd7668",
+      "name": "When clicking ‘Execute workflow’"
+    },
+    {
+      "parameters": {
+        "fileSelector": "C:\\\\n8n_data\\\\Artificial_Intelligence_Jobs_20250922.csv",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [
+        416,
+        -336
+      ],
+      "id": "e418c3be-6bae-4dfa-b13d-531706267c0f",
+      "name": "Read/Write Files from Disk"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [
+        640,
+        -336
+      ],
+      "id": "81929a2d-c2ad-4315-a3e0-bdfe7767d089",
+      "name": "Extract from File"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Extract all technical skills (exclude soft skills) and professional certificates from the following Job Description. \n\nReturn *only* valid JSON with no explanations, no markdown, no text outside the object. The index must follow the numbering from the input.\n\nFormat: {\"index\":{{ $json[\"No.\"] }},\"skills\":{},\"certificates\":{}}\n\nNumbering:\n{{ $json[\"No.\"] }}\n\nJob Description:\n{{ $json[\"Description\"] }}",
+        "options": {
+          "systemMessage": "="
+        }
+      },
+      "id": "f2a1bd38-84ed-4123-86b3-05582fb799a8",
+      "name": "AI Agent1",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "position": [
+        880,
+        -224
+      ],
+      "typeVersion": 1.7
+    },
+    {
+      "parameters": {
+        "model": "llama-3.1-8b-instant",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGroq",
+      "typeVersion": 1,
+      "position": [
+        880,
+        -32
+      ],
+      "id": "31ab4de9-fb15-46f0-865a-f4369c16d8c8",
+      "name": "Groq Chat Model",
+      "credentials": {
+        "groqApi": {
+          "id": "7u1h6P1uRJ906Gd6",
+          "name": "Groq account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Paste entire block into an n8n Function node\nreturn items.map((item) => {\n  try {\n    let raw = item.json.output;\n    if (typeof raw !== 'string') raw = String(raw || '');\n    raw = raw.trim();\n\n    // Enhanced JSON repair function\n    function repairJSON(jsonString) {\n      let repaired = jsonString;\n      \n      // Replace curly quotes with straight quotes in property names and values\n      repaired = repaired\n        .replace(/[\\u2018\\u2019]/g, \"'\")  // Replace curly single quotes\n        .replace(/[\\u201C\\u201D]/g, '\"'); // Replace curly double quotes\n      \n      // Fix specific pattern in index 5: remove extra closing brace after skills object\n      // Pattern: \"skills\": { ... }},  (should be \"skills\": { ... },\n      repaired = repaired.replace(/\"skills\":\\s*\\{[^}]+\\}\\},/, '\"skills\": {$1},');\n      \n      // More generic fix for extra closing braces in nested objects\n      repaired = repaired.replace(/(\\{[^{}]*)\\}\\}([,}])/g, '$1}$2');\n      \n      // Count opening and closing braces to check for balance\n      const openBraces = (repaired.match(/{/g) || []).length;\n      const closeBraces = (repaired.match(/}/g) || []).length;\n      \n      // Add missing closing braces if needed\n      if (openBraces > closeBraces) {\n        const missingBraces = openBraces - closeBraces;\n        repaired += '}'.repeat(missingBraces);\n      }\n      // Remove extra closing braces if needed\n      else if (closeBraces > openBraces) {\n        const extraBraces = closeBraces - openBraces;\n        // Remove extra closing braces from the end, but preserve the structure\n        let temp = repaired;\n        for (let i = 0; i < extraBraces; i++) {\n          // Don't remove if it would break the structure\n          if (temp.match(/}\\s*}$/)) {\n            temp = temp.replace(/}\\s*}$/, '}');\n          }\n        }\n        repaired = temp;\n      }\n      \n      // Fix common syntax errors: remove trailing commas before closing braces\n      repaired = repaired.replace(/,(\\s*[}\\]])/g, '$1');\n      \n      return repaired;\n    }\n\n    // Try parsing with repair if needed\n    let data;\n    try {\n      data = JSON.parse(raw);\n    } catch (initialError) {\n      // If initial parse fails, try repaired version\n      const repairedRaw = repairJSON(raw);\n      data = JSON.parse(repairedRaw);\n    }\n\n    // Handle double-encoded JSON (string inside)\n    if (typeof data === 'string') {\n      try {\n        data = JSON.parse(data);\n      } catch (e) {\n        // If it's a string but not JSON, wrap it as content\n        data = { content: data };\n      }\n    }\n\n    // Determine index and content\n    let index = null;\n    let content = null;\n\n    if (data && Object.prototype.hasOwnProperty.call(data, 'index')) {\n      index = data.index;\n      content = data;\n    } else {\n      const keys = Object.keys(data || {});\n      if (keys.length === 1 && typeof data[keys[0]] === 'object') {\n        index = keys[0];\n        content = data[keys[0]];\n      } else {\n        content = data;\n        index = data.index || keys[0] || null;\n      }\n    }\n\n    // Recursive flatten helper\n    function flatten(obj) {\n      const out = [];\n      if (!obj || typeof obj !== 'object') return out;\n      for (const [k, v] of Object.entries(obj)) {\n        if (v === true || v === null || v === '') {\n          out.push(String(k).trim());\n        } else if (typeof v === 'string') {\n          const s = v.trim();\n          out.push(s !== '' ? s : String(k).trim());\n        } else if (Array.isArray(v)) {\n          for (const a of v) {\n            if (a != null) out.push(String(a).trim());\n          }\n        } else if (typeof v === 'object') {\n          out.push(...flatten(v));\n        }\n      }\n      return out;\n    }\n\n    // Extract skills\n    let skillsList = [];\n    if (content && content.skills !== undefined && content.skills !== null) {\n      if (Array.isArray(content.skills)) {\n        skillsList = content.skills.map(s => String(s).trim());\n      } else if (typeof content.skills === 'object') {\n        skillsList = flatten(content.skills);\n      } else if (typeof content.skills === 'string') {\n        skillsList = [content.skills.trim()];\n      }\n    }\n\n    // Extract certificates\n    let certsList = [];\n    if (content && content.certificates !== undefined && content.certificates !== null) {\n      if (Array.isArray(content.certificates)) {\n        certsList = content.certificates.map(s => String(s).trim());\n      } else if (typeof content.certificates === 'object') {\n        certsList = flatten(content.certificates);\n      } else if (typeof content.certificates === 'string') {\n        certsList = [content.certificates.trim()];\n      }\n    }\n\n    // Normalize, dedupe, and tidy whitespace\n    const normalize = arr => Array.from(new Set(\n      arr\n        .filter(Boolean)\n        .map(s => s.replace(/\\s+/g, ' ').trim())\n    ));\n\n    skillsList = normalize(skillsList);\n    certsList = normalize(certsList);\n\n    return {\n      json: {\n        index: index !== undefined && index !== null ? Number(index) : null,\n        skills: skillsList.join(', '),\n        certificates: certsList.join(', ')\n      }\n    };\n\n  } catch (err) {\n    // Special handling for index 5 with the extra brace issue\n    try {\n      let repairedRaw = item.json.output;\n      \n      // Specific fix for index 5 pattern: \"Financial Statement Audit\"}},\n      repairedRaw = repairedRaw.replace(/\"Financial Statement Audit\"\\}\\},/, '\"Financial Statement Audit\"},');\n      \n      // More general fix for any similar issues\n      repairedRaw = repairedRaw.replace(/\"([^\"]+)\"\\}\\},/, '\"$1\"},');\n      \n      // Apply standard repairs\n      repairedRaw = repairJSON(repairedRaw);\n      \n      const data = JSON.parse(repairedRaw);\n      \n      // Determine index and content\n      let index = null;\n      let content = null;\n\n      if (data && Object.prototype.hasOwnProperty.call(data, 'index')) {\n        index = data.index;\n        content = data;\n      } else {\n        const keys = Object.keys(data || {});\n        if (keys.length === 1 && typeof data[keys[0]] === 'object') {\n          index = keys[0];\n          content = data[keys[0]];\n        } else {\n          content = data;\n          index = data.index || keys[0] || null;\n        }\n      }\n\n      // Extract skills and certificates using flatten\n      function flatten(obj) {\n        const out = [];\n        if (!obj || typeof obj !== 'object') return out;\n        for (const [k, v] of Object.entries(obj)) {\n          if (v === true || v === null || v === '') {\n            out.push(String(k).trim());\n          } else if (typeof v === 'string') {\n            const s = v.trim();\n            out.push(s !== '' ? s : String(k).trim());\n          } else if (Array.isArray(v)) {\n            for (const a of v) {\n              if (a != null) out.push(String(a).trim());\n            }\n          } else if (typeof v === 'object') {\n            out.push(...flatten(v));\n          }\n        }\n        return out;\n      }\n\n      let skillsList = [];\n      let certsList = [];\n\n      if (content && content.skills) {\n        if (Array.isArray(content.skills)) {\n          skillsList = content.skills.map(s => String(s).trim());\n        } else if (typeof content.skills === 'object') {\n          skillsList = flatten(content.skills);\n        }\n      }\n\n      if (content && content.certificates) {\n        if (Array.isArray(content.certificates)) {\n          certsList = content.certificates.map(s => String(s).trim());\n        } else if (typeof content.certificates === 'object') {\n          certsList = flatten(content.certificates);\n        }\n      }\n\n      const normalize = arr => Array.from(new Set(\n        arr\n          .filter(Boolean)\n          .map(s => s.replace(/\\s+/g, ' ').trim())\n      ));\n\n      skillsList = normalize(skillsList);\n      certsList = normalize(certsList);\n\n      return {\n        json: {\n          index: index !== undefined && index !== null ? Number(index) : null,\n          skills: skillsList.join(', '),\n          certificates: certsList.join(', ')\n        }\n      };\n\n    } catch (finalErr) {\n      // If all else fails, return error with the original raw data\n      return {\n        json: {\n          error: `Final parse failed: ${finalErr && finalErr.message ? finalErr.message : 'Unknown error'}`,\n          raw: item.json.output\n        }\n      };\n    }\n  }\n});\n\n// Helper function for JSON repair (needs to be defined outside the map function)\nfunction repairJSON(jsonString) {\n  let repaired = jsonString;\n  \n  // Replace curly quotes with straight quotes\n  repaired = repaired\n    .replace(/[\\u2018\\u2019]/g, \"'\")\n    .replace(/[\\u201C\\u201D]/g, '\"');\n  \n  // Fix extra closing braces in nested objects\n  repaired = repaired.replace(/(\\{[^{}]*)\\}\\}([,}])/g, '$1}$2');\n  \n  // Count braces for balance\n  const openBraces = (repaired.match(/{/g) || []).length;\n  const closeBraces = (repaired.match(/}/g) || []).length;\n  \n  if (openBraces > closeBraces) {\n    repaired += '}'.repeat(openBraces - closeBraces);\n  } else if (closeBraces > openBraces) {\n    let temp = repaired;\n    const extra = closeBraces - openBraces;\n    for (let i = 0; i < extra; i++) {\n      temp = temp.replace(/}\\s*}$/, '}');\n    }\n    repaired = temp;\n  }\n  \n  // Remove trailing commas\n  repaired = repaired.replace(/,(\\s*[}\\]])/g, '$1');\n  \n  return repaired;\n}"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        -224
+      ],
+      "id": "b9fb9608-64e0-496a-90ab-407319a5f750",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "mode": "combine",
+        "advanced": true,
+        "mergeByFields": {
+          "values": [
+            {
+              "field1": "No.",
+              "field2": "index"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        1424,
+        -336
+      ],
+      "id": "e80f21d8-72b8-45a1-9532-2babc7f457f5",
+      "name": "Merge"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "1f6d5fd7-242d-4a9b-a573-4d22755a4cbd",
+              "name": "No.",
+              "value": "={{ $json['No.'] }}",
+              "type": "number"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        880,
+        -400
+      ],
+      "id": "45a21c36-6da3-4c8b-b5bc-9f41c215c7af",
+      "name": "Edit Fields"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": []
+        },
+        "includeOtherFields": true,
+        "include": "except",
+        "excludeFields": "index",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1600,
+        -336
+      ],
+      "id": "24f03ea5-70eb-427d-a346-8252c4d0b947",
+      "name": "Edit Fields1"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.convertToFile",
+      "typeVersion": 1.1,
+      "position": [
+        1808,
+        -336
+      ],
+      "id": "b559c7f6-22db-4e69-aafb-f33d2f43665d",
+      "name": "Convert to File"
+    },
+    {
+      "parameters": {
+        "operation": "write",
+        "fileName": "C:\\\\n8n_data\\\\result\\\\data.csv",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [
+        2016,
+        -336
+      ],
+      "id": "0453cc50-c9c5-41f2-bafd-6dc0636af16f",
+      "name": "Read/Write Files from Disk1"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When clicking ‘Execute workflow’": {
+      "main": [
+        [
+          {
+            "node": "Read/Write Files from Disk",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read/Write Files from Disk": {
+      "main": [
+        [
+          {
+            "node": "Extract from File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract from File": {
+      "main": [
+        [
+          {
+            "node": "AI Agent1",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Edit Fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Groq Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent1",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent1": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Edit Fields": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge": {
+      "main": [
+        [
+          {
+            "node": "Edit Fields1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Edit Fields1": {
+      "main": [
+        [
+          {
+            "node": "Convert to File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Convert to File": {
+      "main": [
+        [
+          {
+            "node": "Read/Write Files from Disk1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "b675a3f6-d54f-4742-af0b-70338164c666",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "66af21cfd9e3f7fe8ec3966034a79eca3119635974ceef1aebabf7bb7af8ba91"
+  },
+  "id": "Vd3KWsINWu95EQlE",
+  "tags": []
+}
